@@ -1,0 +1,7 @@
+expenses.db
+__pycache__/
+*.pyc
+exports/
+charts/
+make_main.py
+make_charts.py
