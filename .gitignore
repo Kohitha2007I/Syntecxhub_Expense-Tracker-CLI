@@ -1,7 +1,7 @@
-expenses.db
+venv/
 __pycache__/
 *.pyc
-exports/
-charts/
-make_main.py
-make_charts.py
+expenses.db
+*.png
+fix_*.py
+write_main.py

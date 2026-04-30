@@ -1,64 +1,103 @@
-from pathlib import Path
+"""
+charts.py — Matplotlib chart export (optional)
+"""
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    MATPLOTLIB_AVAILABLE = True
+except ImportError:
+    MATPLOTLIB_AVAILABLE = False
+
+from database import monthly_summary, all_months
 from collections import defaultdict
-from database import get_transactions_by_month
+import os
 
-CHARTS_DIR = Path(__file__).parent / "charts"
-CHARTS_DIR.mkdir(exist_ok=True)
 
-def pie_chart_expenses(year, month):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    rows = get_transactions_by_month(year, month)
-    expenses = [r for r in rows if r["type"] == "expense"]
-    if not expenses:
-        print("No expense data for this month.")
-        return
-    cat_totals = defaultdict(float)
-    for r in expenses:
-        cat_totals[r["category"]] += r["amount"]
-    labels = list(cat_totals.keys())
-    sizes = list(cat_totals.values())
-    colors = ["#FF6B6B","#4ECDC4","#45B7D1","#96CEB4","#FFEAA7","#DDA0DD","#98D8C8","#F7DC6F"]
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.pie(sizes, labels=labels, autopct="%1.1f%%", colors=colors[:len(labels)], startangle=140)
-    ax.set_title(f"Expense Breakdown - {year}-{month:02d}", fontsize=14, fontweight="bold")
-    path = CHARTS_DIR / f"pie_{year}_{month:02d}.png"
-    plt.tight_layout()
-    plt.savefig(path, dpi=150)
-    plt.close()
-    print(f"Pie chart saved -> {path}")
-    return path
+def _require_mpl():
+    if not MATPLOTLIB_AVAILABLE:
+        raise RuntimeError("matplotlib not installed. Run: pip install matplotlib")
 
-def bar_chart_monthly(year):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    import numpy as np
-    months = range(1, 13)
-    incomes, expenses = [], []
-    for m in months:
-        rows = get_transactions_by_month(year, m)
-        incomes.append(sum(r["amount"] for r in rows if r["type"] == "income"))
-        expenses.append(sum(r["amount"] for r in rows if r["type"] == "expense"))
-    if all(v == 0 for v in incomes + expenses):
-        print("No data found for this year.")
-        return
-    x = np.arange(12)
+
+def bar_chart(month, out_dir="."):
+    _require_mpl()
+    summary = monthly_summary(month)
+    if not summary:
+        raise ValueError(f"No data found for {month}")
+
+    income_data = defaultdict(float)
+    expense_data = defaultdict(float)
+    for s in summary:
+        if s["type"] == "income":
+            income_data[s["category"]] += s["total"]
+        else:
+            expense_data[s["category"]] += s["total"]
+
+    all_cats = sorted(set(income_data) | set(expense_data))
+    x = range(len(all_cats))
     width = 0.35
-    fig, ax = plt.subplots(figsize=(12, 6))
-    ax.bar(x - width/2, incomes, width, label="Income", color="#4ECDC4")
-    ax.bar(x + width/2, expenses, width, label="Expense", color="#FF6B6B")
-    ax.set_xlabel("Month")
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    bars_i = ax.bar([i - width/2 for i in x], [income_data[c]  for c in all_cats], width, label="Income",  color="#4CAF50")
+    bars_e = ax.bar([i + width/2 for i in x], [expense_data[c] for c in all_cats], width, label="Expense", color="#F44336")
+
+    ax.set_title(f"Income vs Expense by Category — {month}", fontsize=14, weight="bold")
+    ax.set_xlabel("Category")
     ax.set_ylabel("Amount")
-    ax.set_title(f"Income vs Expense - {year}", fontsize=14, fontweight="bold")
-    ax.set_xticks(x)
-    ax.set_xticklabels(["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"])
+    ax.set_xticks(list(x))
+    ax.set_xticklabels(all_cats, rotation=30, ha="right")
     ax.legend()
-    ax.grid(axis="y", alpha=0.3)
-    path = CHARTS_DIR / f"bar_{year}.png"
-    plt.tight_layout()
-    plt.savefig(path, dpi=150)
-    plt.close()
-    print(f"Bar chart saved -> {path}")
+    ax.bar_label(bars_i, fmt="%.0f", padding=2, fontsize=8)
+    ax.bar_label(bars_e, fmt="%.0f", padding=2, fontsize=8)
+    fig.tight_layout()
+
+    path = os.path.join(out_dir, f"bar_{month}.png")
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
     return path
+
+
+def pie_chart(month, type_="expense", out_dir="."):
+    _require_mpl()
+    summary = monthly_summary(month)
+    data = {s["category"]: s["total"] for s in summary if s["type"] == type_}
+    if not data:
+        raise ValueError(f"No {type_} data for {month}")
+
+    fig, ax = plt.subplots(figsize=(7, 7))
+    wedges, texts, autotexts = ax.pie(
+        data.values(),
+        labels=data.keys(),
+        autopct="%1.1f%%",
+        startangle=140,
+        colors=plt.cm.Set3.colors,
+    )
+    for at in autotexts:
+        at.set_fontsize(9)
+    ax.set_title(f"{type_.capitalize()} breakdown — {month}", fontsize=14, weight="bold")
+    fig.tight_layout()
+
+    path = os.path.join(out_dir, f"pie_{type_}_{month}.png")
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def monthly_trend(out_dir="."):
+    _require_mpl()
+    months = sorted(all_months())
+    if not months:
+        raise ValueError("No data available for trend chart")
+
+    net = []
+    for m in months:
+        s = monthly_summary(m)
+        income  = sum(r["total"] for r in s if r["type"] == "income")
+        expense = sum(r["total"] for r in s if r["type"] == "expense")
+        net.append(income - expense)
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    colors = ["#4CAF50" if v >= 0 else "#F44336" for v in net]
+    ax.bar(months, net, color=colors)
+    ax.axhline(0, color="black", linewidth=0.8, linestyle="--")
+    ax.set_title("Monthly Net Savings Trend", fontsize=14, weight="bold")

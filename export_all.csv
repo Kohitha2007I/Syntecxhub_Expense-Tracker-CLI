@@ -1,0 +1,7 @@
+ID,Date,Type,Category,Amount,Note
+2,2026-05-01,income,Salary,45000.0,First salary
+3,2026-05-01,expense,Food,500.0,Lunch
+4,2026-05-01,expense,Rent,12000.0,
+5,2026-05-01,income,Salary,45000.0,
+6,2026-05-01,expense,Food,500.0,Lunch
+1,2025-01-01,income,Salary,45000.0,test
